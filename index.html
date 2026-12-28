@@ -261,6 +261,13 @@ details summary{cursor:pointer;color:var(--ink2);margin-top:14px}
   <div class="mf"><button class="btn" data-close="mConv">Cancelar</button><button class="btn pri" id="cvSave">Salvar e apagar temporário</button></div>
 </div></div>
 
+<!-- Modal: nome do arquivo temporário -->
+<div class="ov" id="mRen"><div class="md">
+  <div class="mh" id="rnTitle">Nome do arquivo</div>
+  <div class="mb"><label>Nome</label><input type="text" id="rnName" placeholder="Ex: RG frente e verso"></div>
+  <div class="mf"><button class="btn" data-close="mRen">Cancelar</button><button class="btn pri" id="rnSave">Salvar</button></div>
+</div></div>
+
 <!-- Modal: nova categoria -->
 <div class="ov" id="mCat"><div class="md">
   <div class="mh">Nova categoria</div>
@@ -570,6 +577,7 @@ function openActions(id){
     $('aBody').innerHTML=(v?`<button class="btn act" onclick="viewTemp('${id}')">Visualizar</button>`:'')
       +`<button class="btn act" onclick="downloadTemp('${id}')">Baixar</button>
       <button class="btn act" onclick="convertTemp('${id}')">Converter em link do Drive</button>
+      <button class="btn act" onclick="renameTemp('${id}')">Renomear</button>
       <button class="btn act dng" onclick="purgeTemp('${id}')">Apagar</button>`;
     openM('mAct');return;
   }
@@ -728,7 +736,7 @@ function openViewer(id){
 const fmtSize=n=>n>=1048576?(n/1048576).toFixed(1).replace('.',',')+' MB':Math.max(1,Math.round(n/1024))+' KB';
 const FILEI='<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>';
 const INBOXI='<svg viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.7 4H7.3a2 2 0 0 0-1.8 1.1Z"/></svg>';
-async function uploadFiles(files){
+async function uploadFiles(files,customName){
   files=[...files];let ok=0;
   for(let i=0;i<files.length;i++){
     const f=files[i];
@@ -739,12 +747,23 @@ async function uploadFiles(files){
       const blob=new Blob([await encBuf(new Uint8Array(await f.arrayBuffer()),dek)],{type:'application/octet-stream'});
       const {error}=await sb.storage.from(BUCKET).upload(path,blob,{contentType:'application/octet-stream'});
       if(error)throw error;
-      const d={id:crypto.randomUUID(),name:f.name.replace(/\.[^.]+$/,''),category:'Caixa de entrada',url:'',tags:[],notes:'',expiryDate:null,addedDate:today(),deleted:false,deletedAt:null,_so:null,sortOrder:Math.min(0,...docs.map(x=>x.sortOrder))-1,temp:{path,size:f.size,type:f.type,fname:f.name}};
+      const d={id:crypto.randomUUID(),name:customName||f.name.replace(/\.[^.]+$/,''),category:'Caixa de entrada',url:'',tags:[],notes:'',expiryDate:null,addedDate:today(),deleted:false,deletedAt:null,_so:null,sortOrder:Math.min(0,...docs.map(x=>x.sortOrder))-1,temp:{path,size:f.size,type:f.type,fname:f.name}};
       try{await putMany([d])}catch(e){await sb.storage.from(BUCKET).remove([path]);throw e}
       docs.push(d);ok++;
     }catch(e){console.error(e);toast(`Falha ao enviar "${f.name}". O bucket foi criado no Supabase?`)}
   }
   if(ok){view='__inbox__';render();toast(ok+' arquivo(s) na caixa de entrada.')}
+}
+let renFile=null,renId=null;
+function askName(f){renFile=f;renId=null;$('rnTitle').textContent='Nome do arquivo';$('rnName').value=f.name.replace(/\.[^.]+$/,'');openM('mRen');$('rnName').select()}
+function renameTemp(id){const d=find(id);closeM('mAct');renId=id;renFile=null;$('rnTitle').textContent='Renomear';$('rnName').value=d.name;openM('mRen');$('rnName').select()}
+async function saveRen(){
+  const n=$('rnName').value.trim();if(!n){toast('Dê um nome ao arquivo.');return}
+  closeM('mRen');
+  if(renFile){const f=renFile;renFile=null;uploadFiles([f],n);return}
+  const d=find(renId),old=d.name;d.name=n;
+  try{await putMany([d]);render();toast('Renomeado.')}
+  catch(e){console.error(e);d.name=old;toast('Falha ao renomear.')}
 }
 async function fetchTemp(d){
   const {data,error}=await sb.storage.from(BUCKET).download(d.temp.path);
@@ -850,7 +869,8 @@ $('cSave').onclick=addCat;$('cName').onkeydown=e=>{if(e.key==='Enter')addCat()};
 $('eDrive').onclick=openDrive;
 $('fab').onclick=()=>view==='__inbox__'?$('tFile').click():openM('mNew');
 $('nLink').onclick=()=>{closeM('mNew');newDoc()};$('nFile').onclick=()=>{closeM('mNew');$('tFile').click()};
-$('tFile').onchange=e=>{uploadFiles(e.target.files);e.target.value=''};
+$('tFile').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(fs.length===1)askName(fs[0]);else if(fs.length)uploadFiles(fs)};
+$('rnSave').onclick=saveRen;$('rnName').onkeydown=e=>{if(e.key==='Enter')saveRen()};
 $('cvDrive').onclick=openDrive;$('cvSave').onclick=saveConv;$('cvCat').onchange=()=>{$('cvNew').hidden=$('cvCat').value!=='__new__'};$('eSave').onclick=saveDoc;
 $('eCat').onchange=()=>{$('eNew').hidden=$('eCat').value!=='__new__'};
 $('q').oninput=render;
